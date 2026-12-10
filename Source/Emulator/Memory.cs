@@ -871,12 +871,13 @@
 			{
 				if (address >= 0x0000 && address <= 0x1FFF)
 				{
-					RAMEnabled = (data & 0x0A) == 0x0A;
+					RAMEnabled = (data & 0x0F) == 0x0A;
 				}
 				else if (address >= 0x2000 && address <= 0x2FFF)
 				{
 					// NOTE: 0x00 is OK in this case.
-					uint romBank = (uint)(data & 0x7F);
+					uint romBank = data;
+
 					// Mask down to the correct number of ROM banks.
 					uint numROMBanks = ROM.Instance.ROMSize / 1024 / 16;
 					romBank &= numROMBanks - 1;
@@ -893,15 +894,26 @@
 				}
 				else if (address >= 0x4000 && address <= 0x5FFF)
 				{
-					RAMBank = (uint)(data & 0x0F);
+					uint ramBankMask = 0x0F;
+
+					// Check for the rumble bit and different RAM bank mask.
+					if (ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE_RAM ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE_RAM_BATTERY)
+					{
+						ramBankMask = 0x07;
+
+						// Check for the rumble bit.
+						RumbleRequested = Utilities.GetBoolFromByte(data, 3);
+					}
+
+					RAMBank = data & ramBankMask;
 
 					// NOTE: Why is this necessary?
-					if (RAMBank * 0x2000 > ExternalRAM.Length)
+					if ((RAMBank + 1) * 0x2000 > ExternalRAM.Length)
 					{
 						RAMBank = 0;
 					}
-
-					// TODO: Handle the rumble bit somehow?
 				}
 			}
 			// TODO: Support other MBCs?
@@ -975,18 +987,6 @@
 						// TODO: The RTC register.
 						GameBoy.DebugOutput += $"Writing to unimplemented RTC register: 0x{address:X4}!\n";
 						//MainForm.Pause();
-					}
-				}
-
-				// Check for the rumble bit.
-				if (ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE ||
-					ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE_RAM ||
-					ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE_RAM_BATTERY)
-				{
-					bool rumble = Utilities.GetBoolFromByte(data, 3);
-					if (rumble)
-					{
-						RumbleRequested = true;
 					}
 				}
 			}

@@ -774,6 +774,7 @@ namespace WarGB
 			}
 
 			// Check if rumble is requested.
+			// TODO: Should we wait until RumbleRequested is false to stop the vibration instead of a timer?
 			if (Memory.Instance.RumbleRequested)
 			{
 				Memory.Instance.RumbleRequested = false;
