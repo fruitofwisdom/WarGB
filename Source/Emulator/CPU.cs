@@ -286,20 +286,29 @@
 			return cycles;
 		}
 
-		// Update the divider and timer every CPU cycle (M-cycle).
-		public void UpdateDividerAndTimer()
+		public void UpdateDivider()
 		{
-			byte previousDiv = DIV;
-
 			Divider++;
+
 			// DIV is the top 8 bits of the internal divider.
+			byte previousDiv = DIV;
 			DIV = (byte)(Divider >> 8);
 
+			// Update the APU's DIV-APU-based events.
+			if ((previousDiv & 0x10) == 0x10 && (DIV & 0x10) == 0x00)
+			{
+				_divApu++;
+				APU.Instance.UpdateDiv(_divApu);
+			}
+		}
+
+		public void UpdateTimer(uint mCycles)
+		{
 			if (_timerOverflowPending)
 			{
 				if (GameBoy.ShouldLogOpcodes && Verbose)
 				{
-					GameBoy.LogOutput += $"[0x{CPU.Instance.PC:X4} {Memory.Instance.ROMBank}] A timer interrupt occurred.\n";
+					GameBoy.LogOutput += $"[0x{PC:X4} {Memory.Instance.ROMBank}] A timer interrupt occurred.\n";
 				}
 
 				// Set the timer IF flag.
@@ -327,7 +336,7 @@
 				}
 
 				// Every certain number of M-cycles, increment TIMA and check for a timer interrupt.
-				if ((Divider % clockSelectCycles) == 0)
+				if ((mCycles % clockSelectCycles) == 0)
 				{
 					TIMA++;
 					if (TIMA == 0x00)
@@ -364,14 +373,6 @@
 					// Set the serial IF flag.
 					IF |= 0x08;
 				}
-			}
-
-			// Update the APU's DIV-APU-based events.
-			// TODO: This should be 0x08, but 0x04 works more accurately maybe?
-			if ((previousDiv & 0x04) == 0x04 && (DIV & 0x04) == 0x00)
-            {
-				_divApu++;
-				APU.Instance.UpdateDiv(_divApu);
 			}
 		}
 

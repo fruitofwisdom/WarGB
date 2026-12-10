@@ -1083,6 +1083,7 @@
 			{
 				// NOTE: Writing any value to DIV actually resets the internal divider.
 				CPU.Instance.Divider = 0;
+				CPU.Instance.DIV = 0;
 			}
 			else if (address == 0xFF05)
 			{

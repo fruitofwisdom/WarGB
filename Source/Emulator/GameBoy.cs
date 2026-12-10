@@ -19,6 +19,10 @@
 		private uint _clocks;
 		private const uint kClocksPerFrame = PPU.kDotsPerLine * PPU.kLinesPerFrame;
 
+		// Count of M-cycles.
+		private const uint kMCyclePeriod = 256;
+		private uint _mCycles;
+
 		// Emulator options for the MainForm.
 		private bool _mute = false;
 
@@ -56,6 +60,7 @@
 			_frameDone = false;
 
 			_clocks = 0;
+			_mCycles = 0;
 
 			// NOTE: Retain emulator options.
 			//_mute = false;
@@ -116,16 +121,25 @@
 				}
 
 				// Run the next CPU instruction (or interrupt) and return M-cycles.
-				uint mCycles = CPU.Instance.Step();
+				uint cycles = CPU.Instance.Step();
+
+				// Run the timer for each M-cycle retroactively.
+				for (uint i = 0; i < cycles; i++)
+				{
+					_mCycles = (_mCycles % kMCyclePeriod) + 1;
+					CPU.Instance.UpdateTimer(_mCycles);
+				}
 
 				// NOTE: The CPU runs at one quarter of the master clock.
-				// In double speed mode, one M-cycle is 2 dots instead of 4.
-				uint dotsPerMCycle = (uint)(CPU.Instance.DoubleSpeed ? 2 : 4);
-				uint dotsToRun = mCycles * dotsPerMCycle;
+				// In double speed mode, one M-cycle is 2 clocks instead of 4.
+				uint clocksPerMCycle = (uint)(CPU.Instance.DoubleSpeed ? 2 : 4);
+				uint clocksToRun = cycles * clocksPerMCycle;
 
-				// Run
-				for (uint i = 0; i < dotsToRun; i++)
+				// Run the T-cycles between M-cycles.
+				for (uint i = 0; i < clocksToRun; i++)
 				{
+					CPU.Instance.UpdateDivider();
+
 					// Step the PPU.
 					bool didRender = PPU.Instance.Step();
 
@@ -137,16 +151,11 @@
 						APU.Instance.Stop();
 					}
 
-					// Update the APU. TODO: This timing is correct, but runs too slow.
+					// Update the APU.
+					// TODO: This timing is correct, but runs too slow.
 					//APU.Instance.Update();
 
 					_clocks++;
-
-					// Update the divider and timer every CPU cycle (M-cycle).
-					if (_clocks % dotsPerMCycle == 0)
-					{
-						CPU.Instance.UpdateDividerAndTimer();
-					}
 
 					// Trigger end-of-frame activities, like saving.
 					if (_clocks == kClocksPerFrame)
