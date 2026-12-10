@@ -9,9 +9,21 @@
 		public float LCDScale = 1.0f;
 
 		// The four shades of green we'll use for the Game Boy's LCD.
-		private readonly SolidBrush[] _originalGreenBrushes;
+		private static readonly Color[] _originalGreenColors =
+		[
+			Color.GreenYellow,
+			Color.LimeGreen,
+			Color.Green,
+			Color.DarkGreen
+		];
 		// The four shades we'll use for a black and white Game Boy.
-		private readonly SolidBrush[] _blackAndWhiteBrushes;
+		private static readonly Color[] _blackAndWhiteColors =
+		[
+			Color.White,
+			Color.LightGray,
+			Color.Gray,
+			Color.Black
+		];
 
 		// Used for ghosting.
 		private readonly int[,] _lastBrushIndex = new int[PPU.kWidth, PPU.kHeight];
@@ -19,24 +31,6 @@
 		public LCDControl()
 		{
 			InitializeComponent();
-
-			// Some green colors, from lightest to darkest.
-			_originalGreenBrushes =
-			[
-				new(Color.GreenYellow),
-				new(Color.LimeGreen),
-				new(Color.Green),
-				new(Color.DarkGreen)
-			];
-
-			// Some black and whites too.
-			_blackAndWhiteBrushes =
-			[
-				new(Color.White),
-				new(Color.LightGray),
-				new(Color.Gray),
-				new(Color.Black),
-			];
 
 			Array.Clear(_lastBrushIndex);
 		}
@@ -58,40 +52,39 @@
 			}
 
 			// Clear the screen with the appropriate color.
-			Color clearColor = UseOriginalGreen ? _originalGreenBrushes[0].Color : _blackAndWhiteBrushes[0].Color;
+			Color clearColor = UseOriginalGreen ? _originalGreenColors[0] : _blackAndWhiteColors[0];
 			if (SGB.Instance.Enabled)
 			{
 				clearColor = SGB.Instance.ClearColor;
 			}
 			e.Graphics.Clear(clearColor);
+			using SolidBrush pixelBrush = new(clearColor);
 
 			// Read from the PPU's front buffer and render to our Graphics object.
 			for (int x = 0; x < PPU.kWidth; ++x)
 			{
 				for (int y = 0; y < PPU.kHeight; ++y)
 				{
-					Brush brush;
+					Color pixelColor;
 					int brushIndex = PPU.Instance.LCDFrontBuffer[x, y].Color;
 
 					if (SGB.Instance.Enabled)
 					{
-						brush = new SolidBrush(PPU.Instance.LCDFrontBuffer[x, y].Palette.Colors[brushIndex]);
+						pixelColor = PPU.Instance.LCDFrontBuffer[x, y].Palette.Colors[brushIndex];
 					}
 					else if (CPU.Instance.PlayingCGBGame)
 					{
-						Color color = PPU.Instance.LCDFrontBuffer[x, y].Palette.Colors[brushIndex];
+						pixelColor = PPU.Instance.LCDFrontBuffer[x, y].Palette.Colors[brushIndex];
 
 						// If we want accurate colors, wash the color out some.
 						if (AccurateColors)
 						{
 							// TODO: Improve this algorithm?
-							int newR = Math.Min((int)(color.R * 1.42f), 255);
-							int newG = Math.Min((int)(color.G * 1.42f), 255);
-							int newB = Math.Min((int)(color.B * 1.42f), 255);
-							color = Color.FromArgb(color.A, newR, newG, newB);
+							int newR = Math.Min((int)(pixelColor.R * 1.42f), 255);
+							int newG = Math.Min((int)(pixelColor.G * 1.42f), 255);
+							int newB = Math.Min((int)(pixelColor.B * 1.42f), 255);
+							pixelColor = Color.FromArgb(pixelColor.A, newR, newG, newB);
 						}
-
-						brush = new SolidBrush(color);
 					}
 					else
 					{
@@ -110,14 +103,13 @@
 						{
 							continue;
 						}
-						else
-						{
-							brush = UseOriginalGreen ? _originalGreenBrushes[brushIndex] : _blackAndWhiteBrushes[brushIndex];
-						}
+
+						pixelColor = UseOriginalGreen ? _originalGreenColors[brushIndex] : _blackAndWhiteColors[brushIndex];
 					}
 
 					// Draw the pixel.
-					e.Graphics.FillRectangle(brush, x * LCDScale, y * LCDScale, LCDScale, LCDScale);
+					pixelBrush.Color = pixelColor;
+					e.Graphics.FillRectangle(pixelBrush, x * LCDScale, y * LCDScale, LCDScale, LCDScale);
 				}
 			}
 		}

@@ -43,7 +43,7 @@
 
 		public void TriggerJoypadInterrupt()
 		{
-			if (GameBoy.ShouldLogOpcodes)
+			if (GameBoy.ShouldLogOpcodes && CPU.Instance.Verbose)
 			{
 				GameBoy.LogOutput += "A joypad interrupt occurred.\n";
 			}

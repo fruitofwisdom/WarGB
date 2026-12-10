@@ -454,10 +454,11 @@ namespace WarGB
 			tracePixelToolStripMenuItem.Checked = !tracePixelToolStripMenuItem.Checked;
 		}
 
-		private void VerbosePPUToolStripMenuItemClick(object sender, EventArgs e)
+		private void VerboseLoggingToolStripMenuItemClick(object sender, EventArgs e)
 		{
-			verbosePPUToolStripMenuItem.Checked = !verbosePPUToolStripMenuItem.Checked;
-			PPU.Instance.Verbose = verbosePPUToolStripMenuItem.Checked;
+			verboseLoggingToolStripMenuItem.Checked = !verboseLoggingToolStripMenuItem.Checked;
+			CPU.Instance.Verbose = verboseLoggingToolStripMenuItem.Checked;
+			PPU.Instance.Verbose = verboseLoggingToolStripMenuItem.Checked;
 		}
 
 		private void AboutWarGBToolStripMenuItemClick(object sender, EventArgs e)

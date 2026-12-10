@@ -56,6 +56,8 @@
 		private bool _stopped;		// from the STOP opcode
 		private bool _was16BitOpcode;
 
+		public bool Verbose = false;        // verbose debug logging
+
 		private static CPU? _instance;
 		public static CPU Instance
 		{
@@ -112,25 +114,24 @@
 			_was16BitOpcode = false;
 
 			// A and C have different initial values depending on hardware.
+			// The values for SGB hardware.
 			if (SGB.Instance.Allowed)
 			{
 				A = 0xFF;
 				C = 0x14;
 			}
-			if (IsCGB)
+			// The values for CGB hardware and games.
+			PlayingCGBGame = IsCGB && (ROM.Instance.CGBCompatible || ROM.Instance.CGBOnly);
+			if (PlayingCGBGame)
 			{
 				A = 0x11;
 				C = 0x00;
 			}
-
-			PlayingCGBGame = IsCGB && (ROM.Instance.CGBCompatible || ROM.Instance.CGBOnly);
 		}
 
 		// Step through one instruction and return the number of cycles elapsed.
 		public uint Step()
 		{
-			uint cycles = 0;
-
 			// It takes some time before double speed mode actually begins.
 			if (DoubleSpeedArmed && _doubleSpeedArmedTimeRemaining > 0)
 			{
@@ -144,20 +145,27 @@
 				}
 			}
 
+			// The CPU is stopped by the emulator.
 			if (_stopped)
+			{
+				return 1;
+			}
+
+			// Handle any pending interrupts first. NOTE: This order is important.
+			uint cycles = HandleInterrupt();
+			if (cycles != 0)
 			{
 				return cycles;
 			}
 
-			// Handle the opcode.
-			if (!_halted)
+			// The CPU is stopped by HALT instruction.
+			if (_halted)
 			{
-				byte instruction = Memory.Instance.Read(PC);
-				HandleOpcode(instruction, out cycles);
+				return 1;
 			}
 
-			// Then handle any interrupts. NOTE: This order is important.
-			cycles += HandleInterrupt();
+			byte instruction = Memory.Instance.Read(PC);
+			HandleOpcode(instruction, out cycles);
 
 			return cycles;
 		}
@@ -172,6 +180,11 @@
 				// Handle a v-blank interrupt.
 				if ((byte)(IE & 0x01) == 0x01 && (byte)(IF & 0x01) == 0x01)
 				{
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Handling a v-blank interrupt.\n";
+					}
+
 					IME = false;
 					Utilities.SetBitsInByte(ref IF, 0, 0, 0);
 					byte pcHigher = (byte)((PC & 0xFF00) >> 8);
@@ -186,6 +199,11 @@
 				// Handle an LCD interrupt.
 				else if ((byte)(IE & 0x02) == 0x02 && (byte)(IF & 0x02) == 0x02)
 				{
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Handling a STAT interrupt.\n";
+					}
+
 					IME = false;
 					Utilities.SetBitsInByte(ref IF, 0, 1, 1);
 					byte pcHigher = (byte)((PC & 0xFF00) >> 8);
@@ -200,6 +218,11 @@
 				// Handle a timer interrupt.
 				else if ((byte)(IE & 0x04) == 0x04 && (byte)(IF & 0x04) == 0x04)
 				{
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Handling a timer interrupt.\n";
+					}
+
 					IME = false;
 					Utilities.SetBitsInByte(ref IF, 0, 2, 2);
 					byte pcHigher = (byte)((PC & 0xFF00) >> 8);
@@ -214,6 +237,11 @@
 				// Handle a serial interrupt.
 				else if ((byte)(IE & 0x08) == 0x08 && (byte)(IF & 0x08) == 0x08)
 				{
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Handling a serial interrupt.\n";
+					}
+
 					IME = false;
 					Utilities.SetBitsInByte(ref IF, 0, 3, 3);
 					byte pcHigher = (byte)((PC & 0xFF00) >> 8);
@@ -228,6 +256,11 @@
 				// Handle a joypad interrupt.
 				else if ((byte)(IE & 0x10) == 0x10 && (byte)(IF & 0x10) == 0x10)
 				{
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Handling a joypad interrupt.\n";
+					}
+
 					IME = false;
 					Utilities.SetBitsInByte(ref IF, 0, 4, 4);
 					byte pcHigher = (byte)((PC & 0xFF00) >> 8);
@@ -242,9 +275,9 @@
 			}
 			else
 			{
-				// NOTE: If interrupts are disabled, but an interrupt is triggered while the CPU
-				// is halted, unhalt the CPU, but don't handle the interrupt.
-				if (_halted && IF != 0x00)
+				// NOTE: If interrupts are disabled, but an interrupt needs handling while the CPU
+				// is halted, unhalt the CPU, but don't handle the interrupt yet.
+				if (_halted && (IF & IE & 0x1F) != 0x00)
 				{
 					_halted = false;
 				}
@@ -264,7 +297,7 @@
 
 			if (_timerOverflowPending)
 			{
-				if (GameBoy.ShouldLogOpcodes)
+				if (GameBoy.ShouldLogOpcodes && Verbose)
 				{
 					GameBoy.LogOutput += $"[0x{CPU.Instance.PC:X4} {Memory.Instance.ROMBank}] A timer interrupt occurred.\n";
 				}
@@ -323,7 +356,7 @@
 					Memory.Instance.SerialTransferEnabled = false;
 					_serialTransferTimeRemaining = kSerialTransferTime;
 
-					if (GameBoy.ShouldLogOpcodes)
+					if (GameBoy.ShouldLogOpcodes && Verbose)
 					{
 						GameBoy.LogOutput += "A serial interrupt occurred.\n";
 					}
@@ -380,7 +413,16 @@
 					output += " ";
 				}
 				byte d8 = Memory.Instance.Read(HL);
-				output += $"A=0x{A:X2}, F=0x{GetF():X2}, BC=0x{B:X2}{C:X2}, DE=0x{D:X2}{E:X2}, HL=0x{HL:X4} (0x{d8:X2}), SP=0x{SP:X4}, IME={IME}, IE=0x{IE:X2}, IF=0x{IF:X2}\n";
+				output += $"A=0x{A:X2}, F=0x{GetF():X2}, BC=0x{B:X2}{C:X2}, DE=0x{D:X2}{E:X2}, HL=0x{HL:X4} (0x{d8:X2}), SP=0x{SP:X4}";
+				if (Verbose)
+				{
+					output += $", IME={IME}, IE=0x{IE:X2}, IF=0x{IF:X2}";
+				}
+				if (PPU.Instance.Verbose)
+				{
+					output += $", LY={PPU.Instance.LY}, LYC={PPU.Instance.LYC}, STAT=0x{PPU.Instance.GetSTAT():X2}";
+				}
+				output += "\n";
 				GameBoy.LogOutput += output;
 			}
 		}

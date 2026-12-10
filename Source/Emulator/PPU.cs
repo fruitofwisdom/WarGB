@@ -23,6 +23,7 @@
 		private bool _didRenderPixel = false;
 		private bool _didTracePixel = false;
 
+		private ulong _frame = 0;
 		public bool Verbose = false;		// verbose debug logging
 
 		// Every 456 dots, we increment LY, possibly trigger v-blank, etc.
@@ -51,18 +52,19 @@
 		private bool Mode1IntSelect;
 		private bool Mode0IntSelect;
 		private bool LYCEqualsLY;
-		private byte PPUMode;
-		private byte _lastPPUMode;
+		private int PPUMode;
+		private int _lastPPUMode;
+		private bool _lastStatSignal;
 
 		// The scroll Y and X values (FF42 and FF43)
 		public int SCY;
 		public int SCX;
 
 		// The LCD y-coordinate (F44)
-		public byte LY { get; private set; }
+		public int LY { get; private set; }
 
 		// The LY compare value (FF45)
-		public byte LYC;
+		public int LYC { get; private set; }
 
 		// The palette data (FF47, FF48, and FF49)
 		public byte BGPaletteData;
@@ -107,6 +109,8 @@
 				}
 			}
 
+			_frame = 0;
+
 			Dots = 0;
 			_objectsRendered = 0;
 
@@ -124,8 +128,9 @@
 			Mode1IntSelect = false;
 			Mode0IntSelect = false;
 			LYCEqualsLY = false;
-			PPUMode = 0x00;
-			_lastPPUMode = 0x00;
+			PPUMode = 2;
+			_lastPPUMode = 2;
+			_lastStatSignal = false;
 
 			SCY = 0;
 			SCX = 0;
@@ -145,7 +150,7 @@
 		}
 
 		// Update one dot of the PPU and return if rendering occurred.
-		public bool Update()
+		public bool Step()
 		{
 			bool didRender = false;
 
@@ -155,111 +160,46 @@
 			}
 
 			Dots++;
-
 			if (Dots >= kDotsPerLine * kLinesPerFrame)
 			{
 				Dots -= kDotsPerLine * kLinesPerFrame;
 			}
-			byte newLY = (byte)(Dots / kDotsPerLine);
 
-			if (newLY == LY)		// The scanline hasn't changed yet.
+			int oldLY = LY;
+			int oldPPUMode = PPUMode;
+
+			LY = (byte)(Dots / kDotsPerLine);
+			uint line = Dots % kDotsPerLine;
+
+			// Set the correct PPU mode.
+			if (LY >= kVBlankLine)
 			{
-				// Handle the correct PPU mode.
-				if (LY >= kVBlankLine)
-				{
-					// Vertical blank.
-					PPUMode = 0x01;
-
-					if (_lastPPUMode != PPUMode && GameBoy.ShouldLogOpcodes && Verbose)
-					{
-						GameBoy.LogOutput += $"Switching to mode 1 at LY {LY} and Dot {Dots}.\n";
-					}
-
-					// A STAT interrupt has occurred.
-					if (_lastPPUMode != PPUMode && Mode1IntSelect)
-					{
-						if (GameBoy.ShouldLogOpcodes && Verbose)
-						{
-							GameBoy.LogOutput += "Triggering a mode 1 STAT interrupt at LY {LY}.\n";
-						}
-						CPU.Instance.IF |= 0x02;
-					}
-				}
-				else if (Dots % kDotsPerLine < 80)
-				{
-					// OAM scan.
-					PPUMode = 0x02;
-
-					if (_lastPPUMode != PPUMode && GameBoy.ShouldLogOpcodes && Verbose)
-					{
-						GameBoy.LogOutput += $"Switching to mode 2 at LY {LY} and Dot {Dots}.\n";
-					}
-
-					// A STAT interrupt has occurred.
-					if (_lastPPUMode != PPUMode && Mode2IntSelect)
-					{
-						if (GameBoy.ShouldLogOpcodes && Verbose)
-						{
-							GameBoy.LogOutput += "Triggering a mode 2 STAT interrupt at LY {LY}.\n";
-						}
-
-						// Set the LCD IF flag.
-						CPU.Instance.IF |= 0x02;
-					}
-				}
-				else if (Dots % kDotsPerLine < 376)
-				{
-					// Drawing pixels.
-					PPUMode = 0x03;
-
-					if (_lastPPUMode != PPUMode && GameBoy.ShouldLogOpcodes && Verbose)
-					{
-						GameBoy.LogOutput += $"Switching to mode 3 at LY {LY} and Dot {Dots}.\n";
-					}
-
-					// Rendering this scanline begins now.
-					if (_lastPPUMode != PPUMode)
-					{
-						if (GameBoy.ShouldLogOpcodes && Verbose)
-						{
-							GameBoy.LogOutput += $"Rendering scanline {LY}.\n";
-						}
-
-						Render();
-						didRender = true;
-					}
-				}
-				else
-				{
-					// Horizontal blank.
-					PPUMode = 0x00;
-
-					if (_lastPPUMode != PPUMode && GameBoy.ShouldLogOpcodes && Verbose)
-					{
-						GameBoy.LogOutput += $"Switching to mode 0 at LY {LY} and Dot {Dots}.\n";
-					}
-
-					// A STAT interrupt has occurred.
-					if (_lastPPUMode != PPUMode && Mode0IntSelect)
-					{
-						if (GameBoy.ShouldLogOpcodes && Verbose)
-						{
-							GameBoy.LogOutput += "Triggering a mode 0 STAT interrupt at LY {LY}.\n";
-						}
-
-						// Set the LCD IF flag.
-						CPU.Instance.IF |= 0x02;
-					}
-				}
-
-				_lastPPUMode = PPUMode;
+				// Vertical blank.
+				PPUMode = 1;
 			}
-			else		// We started a new scanline.
+			else if (line < 80)
 			{
-				LY = newLY;
+				// OAM scan.
+				PPUMode = 2;
+			}
+			// TODO: This is the shortest Mode 3 could take. An accurate speed is not supported yet.
+			else if (line < 252)
+			{
+				// Drawing pixels.
+				PPUMode = 3;
+			}
+			else
+			{
+				// Horizontal blank.
+				PPUMode = 0;
+			}
 
+			if (LY != oldLY)
+			{
 				if (LY == 0)
 				{
+					_frame++;
+
 					// Reset the window's internal line counter too.
 					_wly = 0;
 
@@ -279,6 +219,11 @@
 						_tracingPixel = true;
 						_tracingString = $"Tracing the pixel at ({TracePixelX}, {TracePixelY}).\n";
 					}
+
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Starting frame {_frame}.\n";
+					}
 				}
 
 				if (LY == kVBlankLine)
@@ -287,6 +232,9 @@
 					{
 						GameBoy.LogOutput += $"Triggering a v-blank interrupt.\n";
 					}
+
+					// Set the v-blank IF flag.
+					CPU.Instance.IF |= 0x01;
 
 					// When done, copy the back buffer to the front buffer.
 					for (int x = 0; x < kWidth; ++x)
@@ -298,26 +246,50 @@
 							LCDBackBuffer[x, y] = new Pixel();
 						}
 					}
-
-					// Set the v-blank IF flag.
-					CPU.Instance.IF |= 0x01;
-				}
-
-				// Check for a LYC == LY STAT interrupt.
-				LYCEqualsLY = LYC == LY;
-				if (LYCEqualsLY && LYCIntSelect)
-				{
-					if (GameBoy.ShouldLogOpcodes && Verbose)
-					{
-						GameBoy.LogOutput += $"Triggering a LYC=LY interrupt at LY {LY}.\n";
-					}
-
-					// Set the LCD IF flag.
-					CPU.Instance.IF |= 0x02;
 				}
 			}
 
+			if (PPUMode != oldPPUMode)
+			{
+				if (GameBoy.ShouldLogOpcodes && Verbose)
+				{
+					GameBoy.LogOutput += $"Switching to mode {PPUMode} at LY {LY} and Dot {Dots}.\n";
+				}
+
+				if (PPUMode == 3)
+				{
+					if (GameBoy.ShouldLogOpcodes && Verbose)
+					{
+						GameBoy.LogOutput += $"Rendering scanline {LY}.\n";
+					}
+
+					Render();
+					didRender = true;
+				}
+			}
+
+			UpdateSTATSignal();
+			_lastPPUMode = PPUMode;
+
 			return didRender;
+		}
+
+		private void UpdateSTATSignal()
+		{
+			LYCEqualsLY = LYC == LY;
+
+			// Set the STAT interrupt flag if any of its conditions are met.
+			bool statSignal =
+				(LYCIntSelect && LYCEqualsLY) ||
+				(Mode0IntSelect && PPUMode == 0) ||
+				(Mode1IntSelect && PPUMode == 1) ||
+				(Mode2IntSelect && PPUMode == 2);
+			if (statSignal && !_lastStatSignal)
+			{
+				CPU.Instance.IF |= 0x02;
+			}
+
+			_lastStatSignal = statSignal;
 		}
 
 		public byte GetLCDC()
@@ -338,6 +310,8 @@
 
 		public void SetLCDC(byte lcdc)
 		{
+			bool wasLCDEnabled = LCDEnabled;
+
 			LCDEnabled = Utilities.GetBoolFromByte(lcdc, 7);
 			WindowTileMapArea = Utilities.GetBoolFromByte(lcdc, 6);
 			WindowEnabled = Utilities.GetBoolFromByte(lcdc, 5);
@@ -347,11 +321,25 @@
 			OBJEnabled = Utilities.GetBoolFromByte(lcdc, 1);
 			BGWindowEnable = Utilities.GetBoolFromByte(lcdc, 0);
 
-			// LY is reset when LCD is disabled.
+			// Reset the LCD state when it's disabled.
 			if (!LCDEnabled)
 			{
 				Dots = 0;
+				PPUMode = 0;
+				_lastPPUMode = 0;
+				_lastStatSignal = false;
 				LY = 0x00;
+				UpdateSTATSignal();
+			}
+
+			// Re-set the LCD state when it's re-enabled.
+			if (!wasLCDEnabled && LCDEnabled)
+			{
+				Dots = 0;
+				PPUMode = 2;
+				_lastPPUMode = 2;
+				_lastStatSignal = false;
+				UpdateSTATSignal();
 			}
 		}
 
@@ -375,8 +363,17 @@
 			Mode2IntSelect = Utilities.GetBoolFromByte(stat, 5);
 			Mode1IntSelect = Utilities.GetBoolFromByte(stat, 4);
 			Mode0IntSelect = Utilities.GetBoolFromByte(stat, 3);
-			LYCEqualsLY = Utilities.GetBoolFromByte(stat, 2);
-			PPUMode = Utilities.GetBitsFromByte(stat, 0, 1);
+			// NOTE: These bits are read-only.
+			//LYCEqualsLY = Utilities.GetBoolFromByte(stat, 2);
+			//PPUMode = Utilities.GetBitsFromByte(stat, 0, 1);
+
+			UpdateSTATSignal();
+		}
+
+		public void SetLYC(byte lyc)
+		{
+			LYC = lyc;
+			UpdateSTATSignal();
 		}
 
 		public void Render()
@@ -425,7 +422,9 @@
 		// Draw the background by iterating over each of its tiles.
 		private void RenderBackground()
 		{
-			if (ShouldRenderBackground && BGWindowEnable)
+			// NOTE: The BGWindowEnable flag means something else for the CGB.
+			if (ShouldRenderBackground &&
+				((!CPU.Instance.PlayingCGBGame && BGWindowEnable) || CPU.Instance.PlayingCGBGame))
 			{
 				if (_tracingPixel)
 				{
@@ -498,8 +497,9 @@
 		// Render the window layer, if it's enabled.
 		private void RenderWindow()
 		{
-			// Draw the window as well.
-			if (ShouldRenderWindow && WindowEnabled && BGWindowEnable)
+			// NOTE: The BGWindowEnable flag means something else for the CGB.
+			if (ShouldRenderWindow && WindowEnabled &&
+				((!CPU.Instance.PlayingCGBGame && BGWindowEnable) || CPU.Instance.PlayingCGBGame))
 			{
 				if (_tracingPixel)
 				{
@@ -612,6 +612,7 @@
 
 					// Find the tile address and its attributes.
 					byte tileNumber = Memory.Instance.Read(objAddress + 2);
+
 					int tileAddress = 0x8000;
 					if (OBJSize)
 					{
@@ -627,13 +628,12 @@
 					bool xFlip = Utilities.GetBoolFromByte(attributes, 5);
 					byte objPaletteData = Utilities.GetBoolFromByte(attributes, 4) ? OBJPaletteData1 : OBJPaletteData0;
 					uint vramBank = 0;
-					int colorPalette = 0;
 					Palette? cgbPalette = null;
 
 					if (CPU.Instance.PlayingCGBGame)
 					{
 						vramBank = (uint)(Utilities.GetBoolFromByte(attributes, 3) ? 1 : 0);
-						colorPalette = Utilities.GetBitsFromByte(attributes, 0, 2);
+						int colorPalette = Utilities.GetBitsFromByte(attributes, 0, 2);
 						cgbPalette = Memory.Instance.OBJPalettes[colorPalette];
 					}
 
@@ -734,13 +734,18 @@
 							// If priority is on, only render above BG color 0.
 							if (!priority || LCDBackBuffer[lcdX, lcdY].Color == bgColor0)
 							{
-								if (LCDBackBuffer[lcdX, lcdY].ObjAddress == 0x0000 ||
+								if (
+									(LCDBackBuffer[lcdX, lcdY].ObjAddress == 0x0000 ||
 									(!CPU.Instance.PlayingCGBGame && LCDBackBuffer[lcdX, lcdY].X > x) ||		// Only applies in non-CGB mode.
-									(LCDBackBuffer[lcdX, lcdY].X == x && LCDBackBuffer[lcdX, lcdY].ObjAddress > objAddress))
+									(LCDBackBuffer[lcdX, lcdY].X == x && LCDBackBuffer[lcdX, lcdY].ObjAddress > objAddress)) //&&
+									// TODO: Fix CGB priorities.
+									//(!CPU.Instance.PlayingCGBGame || (CPU.Instance.PlayingCGBGame && BGWindowEnable && !LCDBackBuffer[lcdX, lcdY].Priority))		// Only applies in CGB mode.
+									)
 								{
 									LCDBackBuffer[lcdX, lcdY].Color = lcdColor;
 									LCDBackBuffer[lcdX, lcdY].X = x;
 									LCDBackBuffer[lcdX, lcdY].ObjAddress = objAddress;
+									LCDBackBuffer[lcdX, lcdY].Priority |= priority;
 
 									// Specify which palette to use.
 									if (SGB.Instance.Enabled)

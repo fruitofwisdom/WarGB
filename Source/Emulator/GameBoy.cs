@@ -68,8 +68,6 @@
 			Thread.CurrentThread.Name = "WarGB Game Boy";
 			DebugOutput += "Ready to play " + ROM.Instance.Title + "!\n";
 
-			uint clocksToNextCPUCycle = 0;
-
 			// One loop is one cycle of the master clock.
 			while (!_needToStop)
 			{
@@ -99,8 +97,10 @@
 					}
 					else
 					{
-						// Update the APU.
+						// Update the APU. HACK: This should happen with the PPU.
 						APU.Instance.Update();
+						// TODO: Is this a better optimization?
+						//APU.Instance.FillAudioBuffer();
 
 						_lastFrameTime = DateTime.Now;
 						_frameDone = false;
@@ -115,51 +115,69 @@
 					}
 				}
 
-				// Run the next CPU instruction when enough clock cycles have elapsed.
-				if (clocksToNextCPUCycle > 0)
-				{
-					clocksToNextCPUCycle--;
-				}
-				if (clocksToNextCPUCycle == 0)
-				{
-					// Read and execute the next CPU instruction.
-					clocksToNextCPUCycle = CPU.Instance.Step();
+				// Run the next CPU instruction (or interrupt) and return M-cycles.
+				uint mCycles = CPU.Instance.Step();
 
-					// NOTE: The CPU runs at one quarter of the master clock.
-					uint cpuFrequency = (uint)(CPU.Instance.DoubleSpeed ? 2 : 4);
-					clocksToNextCPUCycle *= cpuFrequency;
+				// NOTE: The CPU runs at one quarter of the master clock.
+				// In double speed mode, one M-cycle is 2 dots instead of 4.
+				uint dotsPerMCycle = (uint)(CPU.Instance.DoubleSpeed ? 2 : 4);
+				uint dotsToRun = mCycles * dotsPerMCycle;
 
-					// Potentially trigger an opcode step.
-					if (_stepOpcodeRequested)
+				// Run
+				for (uint i = 0; i < dotsToRun; i++)
+				{
+					// Step the PPU.
+					bool didRender = PPU.Instance.Step();
+
+					// Potentially trigger a scanline step.
+					if (didRender && _stepScanlineRequested)
 					{
 						Playing = false;
-						_stepOpcodeRequested = false;
+						_stepScanlineRequested = false;
 						APU.Instance.Stop();
+					}
+
+					// Update the APU. TODO: This timing is correct, but runs too slow.
+					//APU.Instance.Update();
+
+					_clocks++;
+
+					// Update the divider and timer every CPU cycle (M-cycle).
+					if (_clocks % dotsPerMCycle == 0)
+					{
+						CPU.Instance.UpdateDividerAndTimer();
+					}
+
+					// Trigger end-of-frame activities, like saving.
+					if (_clocks == kClocksPerFrame)
+					{
+						if (Memory.Instance.SaveNeeded)
+						{
+							Memory.Instance.Save();
+						}
+
+						double elapsedMs = (DateTime.Now - _lastFrameTime).TotalMilliseconds;
+						if (DisplayFrameTime)
+						{
+							double fps = 1000.0d / elapsedMs;
+							DebugStatus = $"{elapsedMs:F3}ms, {fps:F1}fps";
+						}
+
+						_frameDone = true;
+						_clocks -= kClocksPerFrame;
 					}
 				}
 
-				// Update the PPU.
-				bool didRender = PPU.Instance.Update();
-
-				// Potentially trigger a scanline step.
-				if (didRender && _stepScanlineRequested)
+				// Potentially trigger an opcode step.
+				if (_stepOpcodeRequested)
 				{
 					Playing = false;
-					_stepScanlineRequested = false;
+					_stepOpcodeRequested = false;
 					APU.Instance.Stop();
 				}
 
-				_clocks++;
-
-				// Update the divider and timer every CPU cycle (M-cycle).
-				uint dividerAndTimerFrequency = (uint)(CPU.Instance.DoubleSpeed ? 2 : 4);
-				if (_clocks % dividerAndTimerFrequency == 0)
-				{
-					CPU.Instance.UpdateDividerAndTimer();
-				}
-
 				// Write log output and close, if requested.
-				if (_logFile != null)
+				if (_logFile != null && LogOutput.Length > 0)
 				{
 					_logFile.Write(LogOutput);
 					LogOutput = "";
@@ -169,25 +187,6 @@
 						_logFile.Close();
 						_logFile = null;
 					}
-				}
-
-				// Trigger end-of-frame activities, like saving.
-				if (_clocks == kClocksPerFrame)
-				{
-					if (Memory.Instance.SaveNeeded)
-					{
-						Memory.Instance.Save();
-					}
-
-					double elapsedMs = (DateTime.Now - _lastFrameTime).TotalMilliseconds;
-					if (DisplayFrameTime)
-					{
-						double fps = 1000.0d / elapsedMs;
-						DebugStatus = $"{elapsedMs:F3}ms, {fps:F1}fps";
-					}
-
-					_frameDone = true;
-					_clocks = 0;
 				}
 			}
 

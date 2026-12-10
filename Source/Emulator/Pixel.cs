@@ -5,9 +5,10 @@
 		// The brush index (basically color).
 		public int Color = 0;
 
-		// These two are needed for priority handling.
+		// These three are needed for priority handling.
 		public int X = 0;
 		public int ObjAddress = 0x0000;
+		public bool Priority = false;		// Only for CGB.
 
 		// Palette data, if it's available.
 		public Palette Palette = new();

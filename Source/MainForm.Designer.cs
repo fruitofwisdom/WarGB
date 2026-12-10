@@ -75,7 +75,7 @@
 			nextScanlineToolStripMenuItem = new ToolStripMenuItem();
 			showDebugOutputToolStripMenuItem = new ToolStripMenuItem();
 			tracePixelToolStripMenuItem = new ToolStripMenuItem();
-			verbosePPUToolStripMenuItem = new ToolStripMenuItem();
+			verboseLoggingToolStripMenuItem = new ToolStripMenuItem();
 			helpToolStripMenuItem = new ToolStripMenuItem();
 			aboutWarGBToolStripMenuItem = new ToolStripMenuItem();
 			toolStrip = new ToolStrip();
@@ -366,7 +366,7 @@
 			// 
 			// debugToolStripMenuItem
 			// 
-			debugToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { clearDebugOutputToolStripMenuItem, displayFrameTimeToolStripMenuItem, logOpcodesToolStripMenuItem, logSGBPacketsToolStripMenuItem, nextFrameToolStripMenuItem, nextOpcodeToolStripMenuItem, nextScanlineToolStripMenuItem, showDebugOutputToolStripMenuItem, tracePixelToolStripMenuItem, verbosePPUToolStripMenuItem });
+			debugToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { clearDebugOutputToolStripMenuItem, displayFrameTimeToolStripMenuItem, logOpcodesToolStripMenuItem, logSGBPacketsToolStripMenuItem, nextFrameToolStripMenuItem, nextOpcodeToolStripMenuItem, nextScanlineToolStripMenuItem, showDebugOutputToolStripMenuItem, tracePixelToolStripMenuItem, verboseLoggingToolStripMenuItem });
 			debugToolStripMenuItem.Name = "debugToolStripMenuItem";
 			debugToolStripMenuItem.Size = new Size(54, 20);
 			debugToolStripMenuItem.Text = "Debug";
@@ -446,13 +446,14 @@
 			tracePixelToolStripMenuItem.Text = "Trace Pixel";
 			tracePixelToolStripMenuItem.Click += TracePixelToolStripMenuItemClick;
 			// 
-			// verbosePPUToolStripMenuItem
+			// verboseLoggingToolStripMenuItem
 			// 
-			verbosePPUToolStripMenuItem.Name = "verbosePPUToolStripMenuItem";
-			verbosePPUToolStripMenuItem.ShortcutKeys = Keys.Control | Keys.V;
-			verbosePPUToolStripMenuItem.Size = new Size(224, 22);
-			verbosePPUToolStripMenuItem.Text = "Verbose PPU";
-			verbosePPUToolStripMenuItem.Click += VerbosePPUToolStripMenuItemClick;
+			verboseLoggingToolStripMenuItem.Name = "verboseLoggingToolStripMenuItem";
+			verboseLoggingToolStripMenuItem.ShortcutKeys = Keys.Control | Keys.V;
+			verboseLoggingToolStripMenuItem.Size = new Size(224, 22);
+			verboseLoggingToolStripMenuItem.Text = "Verbose Logging";
+			verboseLoggingToolStripMenuItem.ToolTipText = "Enable even more verbose logging of the CPU and PPU.";
+			verboseLoggingToolStripMenuItem.Click += VerboseLoggingToolStripMenuItemClick;
 			// 
 			// helpToolStripMenuItem
 			// 
@@ -635,7 +636,7 @@
 		private ToolStripMenuItem nextScanlineToolStripMenuItem;
 		private ToolStripMenuItem showDebugOutputToolStripMenuItem;
 		private ToolStripMenuItem tracePixelToolStripMenuItem;
-		private ToolStripMenuItem verbosePPUToolStripMenuItem;
+		private ToolStripMenuItem verboseLoggingToolStripMenuItem;
 		private ToolStripMenuItem helpToolStripMenuItem;
 		private ToolStripMenuItem aboutWarGBToolStripMenuItem;
 		private ToolStrip toolStrip;

@@ -255,11 +255,22 @@
 			}
 			else if (address >= 0x4000 && address <= 0x7FFF)
 			{
-				// NOTE: MBC5's ROM bank can point to bank 0, unlike others.
-				// TODO: Is this correct???
-				uint romBank = ROMBank == 0 ? 0 : ROMBank - 1;
+				uint romBank = ROMBank;
+				if (romBank == 0)
+				{
+					// NOTE: MBC5's ROM bank can point to bank 0, unlike others.
+					if (!(ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5 ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RAM ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RAM_BATTERY ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE_RAM ||
+						ROM.Instance.CartridgeType == ROM.CartridgeTypes.MBC5_RUMBLE_RAM_BATTERY))
+					{
+						romBank = 1;
+					}
+				}
 				uint bankOffset = romBank * 0x4000;
-				data = ROM.Instance.Data[address + bankOffset];
+				data = ROM.Instance.Data[(address - 0x4000) + bankOffset];
 			}
 			else if (address >= 0x8000 && address <= 0x9FFF)
 			{
@@ -566,11 +577,11 @@
 			}
 			else if (address == 0xFF44)
 			{
-				data = PPU.Instance.LY;
+				data = (byte)PPU.Instance.LY;
 			}
 			else if (address == 0xFF45)
 			{
-				data = PPU.Instance.LYC;
+				data = (byte)PPU.Instance.LYC;
 			}
 			else if (address == 0xFF47)
 			{
@@ -594,7 +605,7 @@
 			}
 			else if (address == 0xFF4D)
 			{
-				if (CPU.Instance.PlayingCGBGame)
+				if (CPU.Instance.IsCGB)
 				{
 					data = 0x7E;
 					byte doubleSpeed = (byte)(CPU.Instance.DoubleSpeed ? 0x80 : 0x00);
@@ -744,7 +755,7 @@
 			{
 				if (address >= 0x0000 && address <= 0x1FFF)
 				{
-					RAMEnabled = data == 0x0A;
+					RAMEnabled = (data & 0x0F) == 0x0A;
 				}
 				else if (address >= 0x2000 && address <= 0x3FFF)
 				{
@@ -931,7 +942,7 @@
 					if (RAMEnabled)
 					{
 						uint bankoffset = RAMBank * 0x2000;
-						ExternalRAM[(address + bankoffset) - 0xA000] = data;
+						ExternalRAM[(address - 0xA000) + bankoffset] = data;
 						SaveNeeded = true;
 					}
 					else
@@ -949,7 +960,7 @@
 						if (RAMEnabled)
 						{
 							uint bankoffset = RAMBank * 0x2000;
-							ExternalRAM[(address + bankoffset) - 0xA000] = data;
+							ExternalRAM[(address - 0xA000) + bankoffset] = data;
 							SaveNeeded = true;
 						}
 						else
@@ -1089,6 +1100,10 @@
 			else if (address == 0xFF0F)
 			{
 				CPU.Instance.IF = data;
+				if (GameBoy.ShouldLogOpcodes && CPU.Instance.Verbose)
+				{
+					GameBoy.LogOutput += $"Setting IF register to {data}.\n";
+				}
 			}
 			else if (address == 0xFF10)
 			{
@@ -1392,18 +1407,10 @@
 			else if (address == 0xFF42)
 			{
 				PPU.Instance.SCY = data;
-				if (GameBoy.ShouldLogOpcodes && PPU.Instance.Verbose)
-				{
-					GameBoy.LogOutput += $"Setting SCY to {data}.\n";
-				}
 			}
 			else if (address == 0xFF43)
 			{
 				PPU.Instance.SCX = data;
-				if (GameBoy.ShouldLogOpcodes && PPU.Instance.Verbose)
-				{
-					GameBoy.LogOutput += $"Setting SCX to {data}.\n";
-				}
 			}
 			else if (address == 0xFF44)
 			{
@@ -1413,7 +1420,7 @@
 			}
 			else if (address == 0xFF45)
 			{
-				PPU.Instance.LYC = data;
+				PPU.Instance.SetLYC(data);
 			}
 			else if (address == 0xFF46)
 			{
@@ -1448,7 +1455,7 @@
 			}
 			else if (address == 0xFF4D)
 			{
-				if (CPU.Instance.PlayingCGBGame)
+				if (CPU.Instance.IsCGB)
 				{
 					CPU.Instance.DoubleSpeedArmed = true;
 				}
