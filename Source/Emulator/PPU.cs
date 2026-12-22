@@ -419,7 +419,7 @@
 			}
 		}
 
-		// Draw the background by iterating over each of its tiles.
+		// Draw the background for the current scanline.
 		private void RenderBackground()
 		{
 			// NOTE: The BGWindowEnable flag means something else for the CGB.
@@ -431,64 +431,64 @@
 					_tracingStringInProgress += "Rendering the background.\n";
 				}
 
-				for (int tileY = 0; tileY < 32; ++tileY)
+				// Which tile to render for this scanline.
+				int tileY = ((LY + SCY) & 0xFF) / 8;
+
+				for (int tileX = 0; tileX < 32; ++tileX)
 				{
-					for (int tileX = 0; tileX < 32; ++tileX)
+					int mapAddress = BGTileMapArea ? 0x9C00 : 0x9800;
+					mapAddress += tileY * 32 + tileX;
+
+					// Each tile is 16 bytes, but can be addressed in one of two ways.
+					int tileAddress;
+					if (BGWindowTileDataArea)
 					{
-						int mapAddress = BGTileMapArea ? 0x9C00 : 0x9800;
-						mapAddress += tileY * 32 + tileX;
+						byte tileNumber = Memory.Instance.ReadVRAM(mapAddress, 0);
+						tileAddress = 0x8000 + tileNumber * 16;
+					}
+					else
+					{
+						sbyte tileNumber = (sbyte)Memory.Instance.ReadVRAM(mapAddress, 0);
+						tileAddress = 0x9000 + tileNumber * 16;
+					}
 
-						// Each tile is 16 bytes, but can be addressed in one of two ways.
-						int tileAddress;
-						if (BGWindowTileDataArea)
-						{
-							byte tileNumber = Memory.Instance.ReadVRAM(mapAddress, 0);
-							tileAddress = 0x8000 + tileNumber * 16;
-						}
-						else
-						{
-							sbyte tileNumber = (sbyte)Memory.Instance.ReadVRAM(mapAddress, 0);
-							tileAddress = 0x9000 + tileNumber * 16;
-						}
+					int x = tileX * 8 - SCX;
+					int y = tileY * 8 - SCY;
+					// Background tiles can wrap around.
+					if (x < -32)
+					{
+						x += 256;
+					}
+					if (y < -32)
+					{
+						y += 256;
+					}
 
-						int x = tileX * 8 - SCX;
-						int y = tileY * 8 - SCY;
-						// Background tiles can wrap around.
-						if (x < -32)
-						{
-							x += 256;
-						}
-						if (y < -32)
-						{
-							y += 256;
-						}
+					if (CPU.Instance.PlayingCGBGame)
+					{
+						// The CGB has an additional map for BG tile rendering.
+						byte attributes = Memory.Instance.ReadVRAM(mapAddress, 1);
+						bool priority = Utilities.GetBoolFromByte(attributes, 7);
+						bool yFlip = Utilities.GetBoolFromByte(attributes, 6);
+						bool xFlip = Utilities.GetBoolFromByte(attributes, 5);
+						uint vramBank = (uint)(Utilities.GetBoolFromByte(attributes, 3) ? 1 : 0);
+						int colorPalette = Utilities.GetBitsFromByte(attributes, 0, 2);
+						Palette cgbPalette = Memory.Instance.BGPalettes[colorPalette];
 
-						if (CPU.Instance.PlayingCGBGame)
-						{
-							// The CGB has an additional map for BG tile rendering.
-							byte attributes = Memory.Instance.ReadVRAM(mapAddress, 1);
-							bool priority = Utilities.GetBoolFromByte(attributes, 7);
-							bool yFlip = Utilities.GetBoolFromByte(attributes, 6);
-							bool xFlip = Utilities.GetBoolFromByte(attributes, 5);
-							uint vramBank = (uint)(Utilities.GetBoolFromByte(attributes, 3) ? 1 : 0);
-							int colorPalette = Utilities.GetBitsFromByte(attributes, 0, 2);
-							Palette cgbPalette = Memory.Instance.BGPalettes[colorPalette];
+						RenderTile(tileAddress, x, y, BGPaletteData,
+							false, false, xFlip, yFlip, priority, 0, vramBank, cgbPalette);
+					}
+					else
+					{
+						RenderTile(tileAddress, x, y, BGPaletteData);
+					}
 
-							RenderTile(tileAddress, x, y, BGPaletteData,
-								false, false, xFlip, yFlip, priority, 0, vramBank, cgbPalette);
-						}
-						else
-						{
-							RenderTile(tileAddress, x, y, BGPaletteData);
-						}
-
-						// Report any pixel tracing results.
-						if (_didRenderPixel)
-						{
-							_tracingStringInProgress += $"Rendered the pixel with color {LCDBackBuffer[TracePixelX, TracePixelY].Color}, tileAddress 0x{tileAddress:X4}.\n";
-							_didRenderPixel = false;
-							_didTracePixel = true;
-						}
+					// Report any pixel tracing results.
+					if (_didRenderPixel)
+					{
+						_tracingStringInProgress += $"Rendered the pixel with color {LCDBackBuffer[TracePixelX, TracePixelY].Color}, tileAddress 0x{tileAddress:X4}.\n";
+						_didRenderPixel = false;
+						_didTracePixel = true;
 					}
 				}
 			}
@@ -498,7 +498,7 @@
 		private void RenderWindow()
 		{
 			// NOTE: The BGWindowEnable flag means something else for the CGB.
-			if (ShouldRenderWindow && WindowEnabled &&
+			if (ShouldRenderWindow && WindowEnabled && LY >= WY &&
 				((!CPU.Instance.PlayingCGBGame && BGWindowEnable) || CPU.Instance.PlayingCGBGame))
 			{
 				if (_tracingPixel)
@@ -508,62 +508,60 @@
 
 				bool renderedWindow = false;
 
-				for (int tileY = 0; tileY < 32; ++tileY)
+				// Which tile to render for this scanline.
+				int tileY = (LY - WY) / 8;
+				int tileLookupY = tileY - (LY - _wly - WY) / 8;
+				int y = tileY * 8 + WY;
+				int windowMapAddress = WindowTileMapArea ? 0x9C00 : 0x9800;
+
+				for (int tileX = 0; tileX < 32; ++tileX)
 				{
-					for (int tileX = 0; tileX < 32; ++tileX)
+					int mapAddress = windowMapAddress + tileLookupY * 32 + tileX;
+
+					// Each tile is 16 bytes, but can be addressed in one of two ways.
+					int tileAddress;
+					if (BGWindowTileDataArea)
 					{
-						// The window uses its own internal line counter to look up which tiles to render.
-						int tileLookupY = tileY - (LY - _wly - WY) / 8;
+						byte tileNumber = Memory.Instance.ReadVRAM(mapAddress, 0);
+						tileAddress = 0x8000 + tileNumber * 16;
+					}
+					else
+					{
+						sbyte tileNumber = (sbyte)Memory.Instance.ReadVRAM(mapAddress, 0);
+						tileAddress = 0x9000 + tileNumber * 16;
+					}
 
-						int mapAddress = WindowTileMapArea ? 0x9C00 : 0x9800;
-						mapAddress += tileLookupY * 32 + tileX;
+					// NOTE: The window has a 7 pixel x-offset.
+					int x = tileX * 8 + WX - 7;
 
-						// Each tile is 16 bytes, but can be addressed in one of two ways.
-						int tileAddress;
-						if (BGWindowTileDataArea)
-						{
-							byte tileNumber = Memory.Instance.ReadVRAM(mapAddress, 0);
-							tileAddress = 0x8000 + tileNumber * 16;
-						}
-						else
-						{
-							sbyte tileNumber = (sbyte)Memory.Instance.ReadVRAM(mapAddress, 0);
-							tileAddress = 0x9000 + tileNumber * 16;
-						}
+					if (CPU.Instance.PlayingCGBGame)
+					{
+						// The CGB has an additional map for object tile rendering.
+						int attributeMapAddress = windowMapAddress + tileY * 32 + tileX;
+						byte attributes = Memory.Instance.ReadVRAM(attributeMapAddress, 1);
+						bool priority = Utilities.GetBoolFromByte(attributes, 7);
+						bool yFlip = Utilities.GetBoolFromByte(attributes, 6);
+						bool xFlip = Utilities.GetBoolFromByte(attributes, 5);
+						uint vramBank = (uint)(Utilities.GetBoolFromByte(attributes, 3) ? 1 : 0);
+						int colorPalette = Utilities.GetBitsFromByte(attributes, 0, 2);
+						Palette cgbPalette = Memory.Instance.BGPalettes[colorPalette];
 
-						// NOTE: The window has a 7 pixel x-offset.
-						int x = tileX * 8 + WX - 7;
-						int y = tileY * 8 + WY;
+						bool didRender = RenderTile(tileAddress, x, y, BGPaletteData,
+							false, false, xFlip, yFlip, priority, 0, vramBank, cgbPalette);
+						renderedWindow |= didRender;
+					}
+					else
+					{
+						bool didRender = RenderTile(tileAddress, x, y, BGPaletteData);
+						renderedWindow |= didRender;
+					}
 
-						if (CPU.Instance.PlayingCGBGame)
-						{
-							// The CGB has an additional map for object tile rendering.
-							int mapAddressWithoutLookup = (WindowTileMapArea ? 0x9C00 : 0x9800) + tileY * 32 + tileX;
-							byte attributes = Memory.Instance.ReadVRAM(mapAddressWithoutLookup, 1);
-							bool priority = Utilities.GetBoolFromByte(attributes, 7);
-							bool yFlip = Utilities.GetBoolFromByte(attributes, 6);
-							bool xFlip = Utilities.GetBoolFromByte(attributes, 5);
-							uint vramBank = (uint)(Utilities.GetBoolFromByte(attributes, 3) ? 1 : 0);
-							int colorPalette = Utilities.GetBitsFromByte(attributes, 0, 2);
-							Palette cgbPalette = Memory.Instance.BGPalettes[colorPalette];
-
-							bool didRender = RenderTile(tileAddress, x, y, BGPaletteData,
-								false, false, xFlip, yFlip, priority, 0, vramBank, cgbPalette);
-							renderedWindow |= didRender;
-						}
-						else
-						{
-							bool didRender = RenderTile(tileAddress, x, y, BGPaletteData);
-							renderedWindow |= didRender;
-						}
-
-						// Report any pixel tracing results.
-						if (_didRenderPixel)
-						{
-							_tracingStringInProgress += $"Rendered the pixel with color {LCDBackBuffer[TracePixelX, TracePixelY].Color}, tileAddress 0x{tileAddress:X4}.\n";
-							_didRenderPixel = false;
-							_didTracePixel = true;
-						}
+					// Report any pixel tracing results.
+					if (_didRenderPixel)
+					{
+						_tracingStringInProgress += $"Rendered the pixel with color {LCDBackBuffer[TracePixelX, TracePixelY].Color}, tileAddress 0x{tileAddress:X4}.\n";
+						_didRenderPixel = false;
+						_didTracePixel = true;
 					}
 				}
 
