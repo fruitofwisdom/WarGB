@@ -1,4 +1,6 @@
-﻿namespace WarGB
+﻿using System.Drawing.Imaging;
+
+namespace WarGB
 {
 	public partial class LCDControl : UserControl
 	{
@@ -7,6 +9,10 @@
 		public bool AccurateColors = false;
 
 		public float LCDScale = 1.0f;
+
+		// For fast rendering.
+		private readonly Bitmap _bitmap;
+		private readonly int[] _pixelBuffer = new int[PPU.kWidth * PPU.kHeight];
 
 		// The four shades of green we'll use for the Game Boy's LCD.
 		private static readonly Color[] _originalGreenColors =
@@ -32,22 +38,30 @@
 		{
 			InitializeComponent();
 
+			_bitmap = new Bitmap(PPU.kWidth, PPU.kHeight, PixelFormat.Format32bppPArgb);
+
 			Array.Clear(_lastBrushIndex);
 		}
 
-		private void LCDControl_Paint(object sender, PaintEventArgs e)
+		public void Render()
 		{
 			LCDScale = (float)Size.Width / PPU.kWidth;
+
+			int clearColorValue;
 
 			// SGB screen masks 2 and 3 are just solid colors.
 			if (PPU.Instance.ScreenMask == 2)
 			{
-				e.Graphics.Clear(Color.Black);
+				clearColorValue = Color.Black.ToArgb();
+				Array.Fill(_pixelBuffer, clearColorValue);
+				RenderPixelBuffer();
 				return;
 			}
 			else if (PPU.Instance.ScreenMask == 3)
 			{
-				e.Graphics.Clear(Color.White);
+				clearColorValue = Color.White.ToArgb();
+				Array.Fill(_pixelBuffer, clearColorValue);
+				RenderPixelBuffer();
 				return;
 			}
 
@@ -57,10 +71,10 @@
 			{
 				clearColor = SGB.Instance.ClearColor;
 			}
-			e.Graphics.Clear(clearColor);
-			using SolidBrush pixelBrush = new(clearColor);
+			clearColorValue = clearColor.ToArgb();
+			Array.Fill(_pixelBuffer, clearColorValue);
 
-			// Read from the PPU's front buffer and render to our Graphics object.
+			// Read from the PPU's front buffer and render to our pixel buffer.
 			for (int x = 0; x < PPU.kWidth; ++x)
 			{
 				for (int y = 0; y < PPU.kHeight; ++y)
@@ -107,11 +121,29 @@
 						pixelColor = UseOriginalGreen ? _originalGreenColors[brushIndex] : _blackAndWhiteColors[brushIndex];
 					}
 
-					// Draw the pixel.
-					pixelBrush.Color = pixelColor;
-					e.Graphics.FillRectangle(pixelBrush, x * LCDScale, y * LCDScale, LCDScale, LCDScale);
+					// Render the pixel to the pixel buffer.
+					int colorValue = pixelColor.ToArgb();
+					_pixelBuffer[x + y * PPU.kWidth] = colorValue;
 				}
 			}
+
+			RenderPixelBuffer();
+		}
+
+		// Copy the pixel buffer to the bitmap and trigger a repaint call.
+		private void RenderPixelBuffer()
+		{
+			BitmapData data = _bitmap.LockBits(new Rectangle(0, 0, _bitmap.Width, _bitmap.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+			System.Runtime.InteropServices.Marshal.Copy(_pixelBuffer, 0, data.Scan0, _pixelBuffer.Length);
+			_bitmap.UnlockBits(data);
+			Invalidate();
+		}
+
+		private void LCDControl_Paint(object sender, PaintEventArgs e)
+		{
+			e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+			e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+			e.Graphics.DrawImage(_bitmap, 0, 0, PPU.kWidth * LCDScale, PPU.kHeight * LCDScale);
 		}
 	}
 }

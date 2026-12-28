@@ -555,7 +555,9 @@ namespace WarGB
 				int lastTextIndex = Math.Max(textBoxText.Length - 2, 0);
 				debugToolStripStatusLabel.Text = textBoxText[lastTextIndex];
 			}
-			lcdControl.Refresh();
+
+			// Tell the LCDControl to render a frame.
+			lcdControl.Render();
 		}
 
 		// Poll and process gamepad input.
