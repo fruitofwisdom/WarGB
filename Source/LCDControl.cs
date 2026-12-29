@@ -133,14 +133,27 @@ namespace WarGB
 		// Copy the pixel buffer to the bitmap and trigger a repaint call.
 		private void RenderPixelBuffer()
 		{
+			// If we've been disposed, ignore.
+			if (IsDisposed)
+			{
+				return;
+			}
+
 			BitmapData data = _bitmap.LockBits(new Rectangle(0, 0, _bitmap.Width, _bitmap.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
 			System.Runtime.InteropServices.Marshal.Copy(_pixelBuffer, 0, data.Scan0, _pixelBuffer.Length);
 			_bitmap.UnlockBits(data);
 			Invalidate();
 		}
 
+		// Paint the bitmap to the Graphics object.
 		private void LCDControl_Paint(object sender, PaintEventArgs e)
 		{
+			// If we've been disposed, ignore.
+			if (IsDisposed)
+			{
+				return;
+			}
+
 			e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
 			e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
 			e.Graphics.DrawImage(_bitmap, 0, 0, PPU.kWidth * LCDScale, PPU.kHeight * LCDScale);
