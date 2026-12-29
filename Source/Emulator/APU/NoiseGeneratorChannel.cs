@@ -7,15 +7,21 @@ namespace WarGB
 	{
 		public NoiseGeneratorProvider()
 		{
-			BuildWaveform(false);
+			// The wave table holds exactly one frame of audio data.
+			_frequency = GameBoy.kFps;
+
+			Array.Clear(_waveTable);
 		}
 
-		public void BuildWaveform(bool on)
+		public void BuildWaveform(int start, int samples, bool on)
 		{
+			int length = kSampleRate / samples;
+
 			// The "noise" waveform is actually an on or off, but toggled "randomly."
-			for (int i = 0; i < kSampleRate; i++)
+			for (int i = 0; i < length; i++)
 			{
-				_waveTable[i] = on ? 1.0f : 0.0f;
+				int offset = start * length + i;
+				_waveTable[offset] = on ? 1.0f : 0.0f;
 			}
 		}
 	}
@@ -39,7 +45,6 @@ namespace WarGB
 
 		// The LFSR for noise generation.
 		private ushort _lfsr = 0xABCD;		// A random value.
-		private uint _lfsrFrequency = 0;
 
 		public NoiseGeneratorChannel() : base(64)
 		{
@@ -96,12 +101,14 @@ namespace WarGB
 				// Update the frequency.
 				float divider = DivisionRatioFrequency == 0 ? 0.5f : DivisionRatioFrequency;
 				float periodValue = divider * (2 << ShiftClockFrequency);
-				float newFrequency = 262144 / periodValue;
-				_lfsrFrequency++;
-				if (_lfsrFrequency >= newFrequency)
+				float newFrequency = 262144 / periodValue;      // times per second
+
+				// TODO: Update is called at 60 fps, so we need the LFSR to catch up.
+				int steps = (int)(newFrequency / GameBoy.kFps);
+				for (int i = 0; i < steps; ++i)
 				{
 					// Perform the random shift shenanigans.
-					bool bit0 = ((_lfsr & 0x01) != 0x00);
+					bool bit0 = (_lfsr & 0x01) != 0x00;
 					bool bit1 = ((_lfsr >> 1) & 0x01) != 0x00;
 					bool bit15 = bit0 == bit1;
 					_lfsr &= 0x7FFF;
@@ -118,8 +125,10 @@ namespace WarGB
 						}
 					}
 					_lfsr >>= 1;
-					_noiseGeneratorProvider.BuildWaveform(bit0);
-					_lfsrFrequency = 0;
+					bit0 = (_lfsr & 0x01) != 0x00;
+
+					// Write bit 0 to the waveform in the appropriate location.
+					_noiseGeneratorProvider.BuildWaveform(i, steps, bit0);
 				}
 			}
 
