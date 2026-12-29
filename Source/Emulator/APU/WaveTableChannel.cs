@@ -20,12 +20,13 @@ namespace WarGB
 				waveTableFrequencies[i * 2 + 1] = (waveformRAM[i] & 0x0F) / 15.0f;
 			}
 
+			// NOTE: Divide the sample rate into 32 steps.
+			int sampleRate32nds = kSampleRate / 32;
+
 			// Fill the wave table from these steps.
 			for (int i = 0; i < kSampleRate; i++)
 			{
-				// NOTE: Divide the sample rate into 32 steps.
-				int index = i / (kSampleRate / 32);
-				index = Math.Min(index, 31);
+				int index = i / sampleRate32nds;
 				_waveTable[i] = waveTableFrequencies[index];
 			}
 		}

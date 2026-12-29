@@ -12,24 +12,28 @@ namespace WarGB
 
 		public void BuildWaveform(uint waveformDuty)
 		{
+			// Calculate the period of the waveform's duty.
+			int dutyPeriod = 0;
+			if (waveformDuty == 0)
+			{
+				dutyPeriod = kSampleRate / 8;
+			}
+			else if (waveformDuty == 1)
+			{
+				dutyPeriod = kSampleRate / 4;
+			}
+			else if (waveformDuty == 2)
+			{
+				dutyPeriod = kSampleRate / 2;
+			}
+			else if (waveformDuty == 3)
+			{
+				dutyPeriod = (int)(kSampleRate * 0.75f);
+			}
+
 			for (int i = 0; i < kSampleRate; i++)
 			{
-				if (waveformDuty == 0)
-				{
-					_waveTable[i] = i > kSampleRate / 8 ? 1.0f : 0.0f;
-				}
-				else if (waveformDuty == 1)
-				{
-					_waveTable[i] = i > kSampleRate / 4 ? 1.0f : 0.0f;
-				}
-				else if (waveformDuty == 2)
-				{
-					_waveTable[i] = i > kSampleRate / 2 ? 1.0f : 0.0f;
-				}
-				else if (waveformDuty == 3)
-				{
-					_waveTable[i] = i > kSampleRate * 0.75f ? 1.0f : 0.0f;
-				}
+				_waveTable[i] = i > dutyPeriod ? 1.0f : 0.0f;
 			}
 		}
 	}

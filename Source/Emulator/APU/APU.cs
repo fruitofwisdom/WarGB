@@ -338,18 +338,19 @@ namespace WarGB
 			// Update the phase step based on frequency.
 			float phaseStep = _waveTable.Length * (_frequency / WaveFormat.SampleRate);
 
-			// Fill the circular audio buffer.
-			//for (int i = 0; i < (int)(kSampleRate / GameBoy.kFps); ++i)
+			float leftVolume = _leftVolume * (APU.Instance.LeftOutputVolume / 7.0f) * kMaxVolume;
+			float rightVolume = _rightVolume * (APU.Instance.RightOutputVolume / 7.0f) * kMaxVolume;
+
+			//int audioToWrite = (int)(kSampleRate / GameBoy.kFps);
 			// HACK: This magic number is just enough to keep the audio buffer from starving.
-			for (int i = 0; i < (int)(kSampleRate / 59.34); ++i)
+			int audioToWrite = (int)(kSampleRate / 59.34);
+
+			// Fill the circular audio buffer.
+			for (int i = 0; i < audioToWrite; ++i)
 			{
 				int waveTableIndex = (int)_phase % _waveTable.Length;
-				float leftVolume = _leftVolume * (APU.Instance.LeftOutputVolume / 7.0f) * kMaxVolume;
 				_audioBuffer[_writePosition] = _waveTable[waveTableIndex] * leftVolume;
-				float rightVolume = _rightVolume * (APU.Instance.RightOutputVolume / 7.0f) * kMaxVolume;
 				_audioBuffer[_writePosition + 1] = _waveTable[waveTableIndex] * rightVolume;
-				float leftValue = _audioBuffer[_writePosition];
-				float rightValue = _audioBuffer[_writePosition + 1];
 
 				_phase += phaseStep;
 				while (_phase >= _waveTable.Length)
